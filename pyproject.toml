@@ -1,0 +1,15 @@
+[project]
+name = "h3-compact-loop-offline"
+description = "Offline-ready, memory-guarded repackaging of h3_compact_loop- with zero startup pip/network side effects and preflight RAM/VRAM OOM guards."
+version = "1.0.1"
+license = { file = "LICENSE" }
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/allenflux/h3-compact-loop-offline"
+Upstream = "https://github.com/lufei-monkey/h3_compact_loop-.git"
+
+[tool.comfy]
+PublisherId = "thirdparty"
+DisplayName = "h3_compact_loop- (Offline)"
+Icon = ""
