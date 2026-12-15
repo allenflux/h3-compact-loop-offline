@@ -1,42 +1,75 @@
-<h1 align="center"><img width="100%" src="docs-cn/art/header.svg" alt="H3 Compact Loop · 沿主音轨分段生成视频并衔接重叠帧"></h1>
+# H3 Compact Loop
 
-<p align="center"><a href="#catalog"><img src="docs-cn/art/catalog.svg" alt="节点索引" width="144"></a>　<a href="#install"><img src="docs-cn/art/setup.svg" alt="安装指南" width="144"></a>　<a href="https://github.com/allenflux/comfyui-workflow-checks/blob/main/workflows/121-audio-window.json"><img src="docs-cn/art/example.svg" alt="示例工作流" width="144"></a></p>
+简体中文 · [English](README.en.md)
 
-按主音轨切分 MiniMax H3 长视频任务，在低、高两轮采样中分别传递上一段尾部的潜空间信息。通过重叠帧约束片段交界，最后收集各段结果。
+## 简介
 
-## 使用示例
+按主音轨切分 MiniMax H3 长视频任务，在低、高两轮采样中分别传递上一段尾部的潜空间信息。
 
-![载入完整主音轨 → 设置分段与重叠帧数 → 双阶段采样衔接前段 → 汇总各段生成结果](docs-cn/art/workflow.svg)
+**主要功能**
+
+- 用 `segment_frames` 和 `overlap_frames` 调节分段长度与重叠帧数
+- 分别处理低分辨率与高分辨率阶段的潜变量
+- 输出视频可保留原片音轨
+
+<a name="catalog"></a>
+
+[查看全部 3 个节点及接线图](#ports)
+
+## 示例
+
+<details>
+<summary>按主音轨分段生成长视频</summary>
+
+按完整音轨切分视频任务，设置每段长度和重叠帧数。两轮采样分别沿用上一段尾部的潜变量，让相邻片段在同一位置衔接，再汇总画面和音轨。
+
+相关节点　[H3 分段循环开始](#node-1) · [H3 双采样重叠约束](#node-3) · [H3 分段循环结束 / 合并](#node-2)
+
+![按主音轨分段生成长视频](docs-cn/art/workflow.svg)
+
+![H3 分段循环开始 接线图](docs-cn/art/node-001.svg)
+
+</details>
+
+<details>
+<summary>设置音频分段窗口</summary>
+
+用 `1` 秒、`16 kHz` 的单声道静音测试分段，相邻片段重叠 `5` 帧。
+
+示例节点　[H3 分段循环开始](#node-1)
+
+![设置音频分段窗口](docs-cn/art/node-001.svg)
+
+</details>
+
+## ComfyUI 工作流
+
+[设置音频分段窗口 · API JSON](https://github.com/allenflux/comfyui-workflow-checks/blob/main/workflows/121-audio-window.json)
+
+预览文本应包含 `22`。
 
 <a name="install"></a>
 
-## 安装与定位
+## 安装
 
-接口参考版本 **1.0.4**　·　**3** 个节点　·　部署基线 **Linux x86_64 / Python 3.12 / ComfyUI 0.48.1**
-
-配置好对应的 Registry 后，执行以下命令。`--no-deps` 会跳过依赖安装，运行时使用镜像和包内提供的依赖。
+先安装 [ComfyUI](https://github.com/Comfy-Org/ComfyUI) 和 `comfy-cli`，将 CLI 指向提供此版本的 Registry。
 
 ```bash
 comfy node install h3-compact-loop-offline@1.0.4 --mode local --no-deps --exit-on-fail
 ```
 
-重启 ComfyUI 后，在画布上双击并搜索 **H3 分段循环开始**。导入 API 工作流时，用下表中的 `class_type` 核对节点标识。
+`--no-deps` 会跳过依赖安装，运行时使用镜像和包中已有的依赖。重启 ComfyUI 后，双击画布搜索 `H3 分段循环开始`。
 
-<a name="catalog"></a>
+参考环境为 Linux x86_64、Python 3.12 和 ComfyUI 0.48.1。
 
-## 节点索引
+<a name="ports"></a>
 
-点击节点名查看接线图。实线表示必填输入或输出，虚线表示可选输入。`COMBO` 表示下拉选择。端口较多时，图中每组展示前四项，完整顺序见图下方的表格。
-
-| 节点接线图 | 工作流 class_type | 必填 / 可选 | 输出类型 |
-|:---|:---|---:|:---|
-| [H3 分段循环开始](#node-1) | `H3CompactStart` | 3 / 7 | `H3_COMPACT_FLOW` · `H3_COMPACT_STATE` · `INT` … |
-| [H3 分段循环结束 / 合并](#node-2) | `H3CompactEnd` | 6 / 0 | `IMAGE` · `AUDIO` |
-| [H3 双采样重叠约束](#node-3) | `H3CompactOverlap` | 6 / 0 | `CONDITIONING` · `LATENT` · `MODEL` |
+## 参数与接线图
 
 <a name="node-1"></a>
 
-### H3 分段循环开始
+<details>
+<summary>H3 分段循环开始</summary>
 
 工作流标识 `H3CompactStart`　·　菜单 `MiniMax H3/Compact Loop`
 
@@ -65,9 +98,12 @@ comfy node install h3-compact-loop-offline@1.0.4 --mode local --no-deps --exit-o
 | 输出 9 | `video_audio1` | `AUDIO` | 音频 |
 | 输出 10 | `video_audio2` | `AUDIO` | 音频 |
 
+</details>
+
 <a name="node-2"></a>
 
-### H3 分段循环结束 / 合并
+<details>
+<summary>H3 分段循环结束 / 合并</summary>
 
 工作流标识 `H3CompactEnd`　·　菜单 `MiniMax H3/Compact Loop`
 
@@ -84,9 +120,12 @@ comfy node install h3-compact-loop-offline@1.0.4 --mode local --no-deps --exit-o
 | 输出 1 | `IMAGE` | `IMAGE` | 图像批次 |
 | 输出 2 | `AUDIO` | `AUDIO` | 音频 |
 
+</details>
+
 <a name="node-3"></a>
 
-### H3 双采样重叠约束
+<details>
+<summary>H3 双采样重叠约束</summary>
 
 工作流标识 `H3CompactOverlap`　·　菜单 `MiniMax H3/Compact Loop`
 
@@ -104,13 +143,13 @@ comfy node install h3-compact-loop-offline@1.0.4 --mode local --no-deps --exit-o
 | 输出 2 | `latent` | `LATENT` | 潜空间样本 |
 | 输出 3 | `model` | `MODEL` | 扩散模型 |
 
-## 参考资料
+</details>
 
-[打包说明](PACKAGING.md)　 / 　[许可协议](LICENSE)　 / 　[原版说明](#original)
+---
+
+[打包说明](PACKAGING.md) · [许可协议](LICENSE)
 
 <a name="original"></a>
-
-## 原版说明
 
 <details>
 <summary>展开查看原有文档、来源与版本说明</summary>
