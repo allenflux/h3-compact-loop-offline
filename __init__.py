@@ -58,6 +58,8 @@ class H3CompactStart:
     @classmethod
     def INPUT_TYPES(cls):
         optional = {
+            "duration_mode": (["manual", "audio"], {"default": "manual"}),
+            "total_duration": ("FLOAT", {"default": 0.0, "min": 0.0, "step": 0.1}),
             "audio": ("AUDIO",),
             "state": (STATE,),
             **{f"image{i}": ("IMAGE",) for i in range(9)},
@@ -68,8 +70,6 @@ class H3CompactStart:
         }
         return {
             "required": {
-                "duration_mode": (["manual", "audio"], {"default": "manual"}),
-                "total_duration": ("FLOAT", {"default": 0.0, "min": 0.0, "step": 0.1}),
                 "segment_frames": ("INT", {"default": 124, "min": 22, "step": 17}),
                 "overlap_frames": ("INT", {"default": 22, "min": 5, "step": 17}),
             },
@@ -484,41 +484,19 @@ class H3CompactEnd:
                     "[channels, samples] dimensions."
                 )
 
-            # 计算当前段需要裁掉的重叠音频采样数
-            trim_samples = round(
-                overlap_frames * sample_rate / fps
-            )
-
-            # 当前段的目标音频采样数
-            segment_samples = round(
-                segment_length * sample_rate / fps
-            )
-
-            # 转移到 CPU，避免循环过程中占用 GPU 显存
-            waveform = _cpu_copy(waveform)
-
-            if waveform.shape[-1] < trim_samples:
-                raise ValueError(
-                    f"Segment {index}: decoded audio is shorter than "
-                    "the overlap duration."
-                )
-
-            # 去掉当前段开头与上一段重复的音频
-            waveform = waveform[..., trim_samples:]
-
-            # 当前段理论上剩余的音频长度
-            expected_samples = max(
-                0, segment_samples - trim_samples
-            )
-
-            # 对齐当前段长度，处理 VAE 解码带来的采样数差异
-            if waveform.shape[-1] > expected_samples:
-                waveform = waveform[..., :expected_samples]
-            elif waveform.shape[-1] < expected_samples:
-                waveform = _pad_audio(
-                    waveform,
-                    (0, expected_samples - waveform.shape[-1])
-                )
+            # Cut on the global sample clock. A decoder window can end a
+            # fraction of a frame early. Keep the corresponding samples
+            # from the next window rather than inserting silence here.
+            start = int(state["start"])
+            left = round(start * sample_rate / fps)
+            right = round((start + segment_length) * sample_rate / fps)
+            written = sum(chunk["waveform"].shape[-1] for chunk in audio_chunks)
+            if written < left:
+                raise ValueError("Decoded audio gap exceeds the available overlap.")
+            trim = written - left
+            if waveform.shape[-1] < trim:
+                raise ValueError(f"Segment {index}: decoded audio is shorter than the overlap duration.")
+            waveform = _cpu_copy(waveform[..., trim:right - left])
 
             if audio_chunks:
                 previous = audio_chunks[0]
