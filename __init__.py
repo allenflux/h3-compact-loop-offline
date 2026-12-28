@@ -28,6 +28,16 @@ def _repeat_frame(frame, count):
 
 STATE = "H3_COMPACT_STATE"
 FPS = 24
+AUDIO_LATENT_FPS = 40
+
+
+def _decoded_audio_trim(chunks, start, sample_rate):
+    """Number of samples in this window already supplied by earlier windows."""
+    written = sum(chunk["waveform"].shape[-1] for chunk in chunks)
+    trim = written - round(start * sample_rate / FPS)
+    if trim < 0:
+        raise ValueError("Decoded audio gap exceeds the available overlap.")
+    return trim
 
 
 def aligned(frames):
@@ -143,6 +153,7 @@ class H3CompactStart:
         start, length = windows[index]
         state.update(
             start=start,
+            previous_start=windows[index - 1][0] if index else 0,
             length=length,
             total=total,
             count=len(windows),
@@ -329,7 +340,7 @@ class H3CompactOverlap:
 
         # H3 audio latent: [B, C, 2, T], 40 Hz.
         previous_audio = source.tensors[1]
-        audio_tokens = round(overlap * 40 / FPS)
+        audio_tokens = round(overlap * AUDIO_LATENT_FPS / FPS)
         if (
             audio.ndim != 4
             or previous_audio.ndim != 4
@@ -339,11 +350,30 @@ class H3CompactOverlap:
         ):
             raise ValueError("Invalid H3 audio overlap alignment")
 
+        source_start = previous_audio.shape[-1] - audio_tokens
+        chunks = state.get("generated_audio_chunks")
+        if chunks:
+            # End cuts at the actual decoded boundary, which can fall inside a
+            # 40 Hz token. Leave that partial token available for generation.
+            rate = int(chunks[0]["sample_rate"])
+            trim = _decoded_audio_trim(chunks, state["start"], rate)
+            # Anchor the copied prefix to the window's start on the previous
+            # latent grid. Shortening the lock must not shift the context.
+            if "previous_start" in state:
+                delta = state["start"] - state["previous_start"]
+                source_start = round(delta * AUDIO_LATENT_FPS / FPS)
+            if not 0 <= source_start < previous_audio.shape[-1]:
+                raise ValueError("Invalid H3 audio overlap offset")
+            audio_tokens = min(
+                audio_tokens, previous_audio.shape[-1] - source_start,
+                trim * AUDIO_LATENT_FPS // rate,
+            )
+
         am = torch.broadcast_to(
             am.to(device=audio.device), audio.shape
         ).clone()
         audio = audio.clone()
-        audio_tail = previous_audio[..., -audio_tokens:].to(
+        audio_tail = previous_audio[..., source_start:source_start + audio_tokens].to(
             device=audio.device, dtype=audio.dtype
         )
         audio[..., :audio_tokens] = torch.where(
@@ -490,10 +520,7 @@ class H3CompactEnd:
             start = int(state["start"])
             left = round(start * sample_rate / fps)
             right = round((start + segment_length) * sample_rate / fps)
-            written = sum(chunk["waveform"].shape[-1] for chunk in audio_chunks)
-            if written < left:
-                raise ValueError("Decoded audio gap exceeds the available overlap.")
-            trim = written - left
+            trim = _decoded_audio_trim(audio_chunks, start, sample_rate)
             if waveform.shape[-1] < trim:
                 raise ValueError(f"Segment {index}: decoded audio is shorter than the overlap duration.")
             waveform = _cpu_copy(waveform[..., trim:right - left])

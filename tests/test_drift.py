@@ -36,6 +36,41 @@ class DriftTests(unittest.TestCase):
     def test_first_segment_passthrough(self):
         target=latent();p,l,m=pkg.H3CompactOverlap().apply(self.positive,target,{'index':0},'low',self.model,torch.tensor([1.,0.]))
         self.assertIs(l,target);self.assertIs(p,self.positive);self.assertIs(m,self.model)
+
+    def test_audio_lock_preserves_source_position_and_existing_mask(self):
+        # 124/22 at 32 kHz: the previous window starts 170 tokens earlier.
+        # No decoder uses the legacy 37-token lock. A 29,333-sample trim
+        # contains 36 whole tokens. A very short trim contains none.
+        for stage in ("low", "high"):
+            previous = self.state[stage]["samples"].tensors[1]
+            for trim, locked in ((None, 37), (29333, 36), (800, 1), (799, 0)):
+                with self.subTest(stage=stage, trim=trim):
+                    state = dict(self.state, start=102, previous_start=0)
+                    if trim is not None:
+                        state["generated_audio_chunks"] = [{
+                            "sample_rate": 32000,
+                            "waveform": torch.zeros(1, 1, 136000 + trim),
+                        }]
+                    target = latent(2 if stage == "low" else 4)
+                    audio = target["samples"].tensors[1]
+                    mask = target["noise_mask"].tensors[1]
+                    mask.fill_(1)
+                    mask[..., 2] = 0
+                    mask[..., 37] = 0.5
+                    before, before_mask = audio.clone(), mask.clone()
+                    expected = before.clone()
+                    expected[..., :locked] = previous[..., 170:170 + locked]
+                    expected[..., 2] = before[..., 2]
+                    expected_mask = before_mask.expand_as(audio).clone()
+                    expected_mask[..., :locked] = 0
+                    _, out, _ = pkg.H3CompactOverlap().apply(
+                        self.positive, target, state, stage, self.model, torch.tensor([1., 0.])
+                    )
+                    self.assertTrue(torch.equal(out["samples"].tensors[1], expected))
+                    self.assertTrue(torch.equal(out["noise_mask"].tensors[1], expected_mask))
+                    self.assertTrue(torch.equal(audio, before))
+                    self.assertTrue(torch.equal(mask, before_mask))
+
     def test_stages_masks_and_immutability(self):
         for stage,h,schedule in [('low',2,[1.,.8,.4]),('high',4,[.4,.2,0.])]:
             target=latent(h);v,a=target['samples'].tensors;v0=v.clone();a0=a.clone();source=self.state[stage]['samples'].tensors[0];source0=source.clone()
